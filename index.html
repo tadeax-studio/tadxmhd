@@ -124,7 +124,7 @@ function go(v){
 }
 function read(){Q={from:$('#from').value.trim(),to:$('#to').value.trim(),via:$('#via').value.trim(),type:$('#type').value,direct:$('#direct').value==='1',gap:+$('#gap').value,arr:$('#arr').value==='1',time:$('#time').value}}
 function leg(type,a,b,start,len,seed){
- return `<p style="--c:${TYPES[type]};margin-top:10px"><span class="badge">${I(ICON[type])} ${type} ${seed%90+1}</span>nást. ${seed%5+1}</p><ul class="stops" style="--c:${TYPES[type]}"><li><b>${hm(start)}</b> ${esc(a)}</li><li class="mut">${hm(start+(len>>1))} mezilehlá zastávka</li><li><b>${hm(start+len)}</b> ${esc(b)}</li></ul>`;
+ return `<p style="--c:${TYPES[type]};margin-top:10px"><span class="badge">${I(ICON[type])} ${type} ${seed%90+1}</span>nást. ${seed%5+1}, jízda ${len} min, směr ${esc(b)}</p><ul class="stops" style="--c:${TYPES[type]}"><li><b>${hm(start)}</b> ${esc(a)}</li><li class="mut">${hm(start+(len>>1))} mezilehlá zastávka (ukázka)</li><li><b>${hm(start+len)}</b> ${esc(b)}</li></ul>`;
 }
 function search(){
  read();const o=$('#out');
@@ -135,7 +135,7 @@ function search(){
   const type=Q.type==='vše'?types[(h+i)%4]:Q.type,len=24+h%50+i*3,change=!!Q.via||(!Q.direct&&i%2===1),gap=change?Q.gap+i:0,total=len+gap;
   const start=Q.arr?base-total-i*14:base+4+i*14,mid=Q.via||'Přestupní uzel',half=len>>1;
   const legs=change?leg(type,Q.from,mid,start,half,h+i)+`<p class="mut">Přestup ${gap} min</p>`+leg(type,mid,Q.to,start+half+gap,len-half,h+i*7):leg(type,Q.from,Q.to,start,len,h+i);
-  return `<div class="box" style="--c:${TYPES[type]}"><div class="head"><span>${hm(start)} → ${hm(start+total)}</span><span>${total} min</span></div><p class="mut">${esc(Q.from)} → ${esc(Q.to)}</p><div class="bar"><i style="flex:${half}"></i>${change?`<i style="flex:${gap};background:var(--line)"></i>`:''}<i style="flex:${len-half}"></i></div><p>${I(ICON[type])} ${type}, ${change?I('repeat')+' 1 přestup ('+gap+' min)':I('check')+' přímý spoj'}</p><details><summary>Zastávky a nástupiště</summary>${legs}</details></div>`}).join('')+`<button id="fav">${I('star')} Uložit trasu</button>`;
+  return `<div class="box" style="--c:${TYPES[type]}"><div class="head"><span>${hm(start)} → ${hm(start+total)}</span><span>${total} min</span></div><p class="mut">${esc(Q.from)} → ${esc(Q.to)}</p><div class="bar"><i style="flex:${half}"></i>${change?`<i style="flex:${gap};background:var(--line)"></i>`:''}<i style="flex:${len-half}"></i></div><p>${I(ICON[type])} ${type}, ${change?I('repeat')+' 1 přestup ('+gap+' min)':I('check')+' přímý spoj'}</p><details><summary>Podrobnosti cesty</summary><p class="mut">Odjezd ${hm(start)}, příjezd ${hm(start+total)}. Jízda ${len} min, čekání ${gap} min. Ukázkové údaje.</p>${legs}</details></div>`}).join('')+`<button id="fav">${I('star')} Uložit trasu</button>`;
  stagger();icons();
 }
 const API='https://tadxmhd-api.vercel-corp.workers.dev';
@@ -145,8 +145,13 @@ async function board(){
  try{
   const r=await fetch(API+'/api/odjezdy?zastavka='+encodeURIComponent(n)),list=await r.json();
   if(!r.ok)throw new Error(list.error);
-  el.innerHTML=list.map(d=>{const t=new Date(d.time),w=Math.max(0,Math.round((t-Date.now())/60000));
-   return `<div class="box head"><span><span class="badge" style="--c:#2f6fd6">${esc(d.line)}</span>${esc(d.to)}<br><small class="mut">${d.platform?'nást. '+esc(d.platform):''} ${d.canceled?'ZRUŠENO':d.delay===null?'bez údaje o zpoždění':d.delay>0?'zpoždění '+d.delay+' min':'bez zpoždění'}</small></span><span>${w} min<br><small class="mut">${t.toLocaleTimeString('cs-CZ',{hour:'2-digit',minute:'2-digit'})}</small></span></div>`}).join('')||'<p class="box">V příštích 2 hodinách nic nejede.</p>';
+  const open=new Set([...el.querySelectorAll('details[open]')].map(x=>x.dataset.id));
+  const clock=s=>new Date(s).toLocaleTimeString('cs-CZ',{hour:'2-digit',minute:'2-digit'});
+  const KIND={0:['tram','Tramvaj','#d6455d'],1:['train-front-tunnel','Metro','#8455c9'],2:['train-front','Vlak','#2f6fd6'],3:['bus','Autobus','#2e9e6b'],4:['ship','Přívoz','#1d8fa8'],7:['cable-car','Lanovka','#a0702e'],11:['bus','Trolejbus','#2e9e6b']};
+  const yn=v=>v===true?'ano':v===false?'ne':'neuvedeno';
+  el.innerHTML=list.map(d=>{const [ic,kind,col]=KIND[d.type]||KIND[3],w=Math.max(0,Math.round((new Date(d.time)-Date.now())/60000)),id=esc(d.line+'|'+d.to+'|'+d.scheduled);
+   const state=d.canceled?'Zrušeno':d.delay===null?'bez údaje o zpoždění':d.delay>0?'zpoždění '+d.delay+' min':'jede včas';
+   return `<div class="box"><div class="head"><span><span class="badge" style="--c:${col}">${I(ic)} ${esc(d.line)}</span>${esc(d.to)}</span><span>${d.canceled?'—':w+' min'}</span></div><p class="mut">${clock(d.time)}, ${state}${d.platform?', nást. '+esc(d.platform):''}</p><details data-id="${id}" ${open.has(d.line+'|'+d.to+'|'+d.scheduled)?'open':''}><summary>Podrobnosti</summary><p>Doprava: ${kind}<br>Podle jízdního řádu: ${d.scheduled?clock(d.scheduled):'neuvedeno'}<br>Očekávaný odjezd: ${clock(d.time)}<br>${d.last?'Poslední projetá zastávka: '+esc(d.last)+'<br>':''}${I('accessibility')} Bezbariérový: ${yn(d.wheelchair)}<br>${I('snowflake')} Klimatizace: ${yn(d.ac)}</p></details></div>`}).join('')||'<p class="box">V příštích 2 hodinách nic nejede.</p>';
  }catch(e){el.innerHTML='<p class="box">Odjezdy se nepodařilo načíst. '+esc(e.message)+'</p>'}
  stagger();icons();
 }

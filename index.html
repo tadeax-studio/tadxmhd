@@ -380,6 +380,41 @@ details.help>div{border-top:1px solid var(--line);padding:12px 0 16px;line-heigh
 .via b{color:var(--text);margin-right:6px}
 .via .ln{grid-column:1/-1;font-weight:700;color:var(--text);margin-top:4px}
 </style>
+<style>
+.row:has(>#stop){background:var(--card)!important;border:1px solid var(--line);border-radius:18px!important}
+.row:has(>#stop)::before{color:var(--acc)!important}
+#odside>.item{display:flex;align-items:center;gap:14px;width:100%;box-sizing:border-box}
+#odside>#nearbtn{width:100%}
+[data-layout=desktop] #app:has(>#odside){display:grid;grid-template-columns:minmax(300px,380px) minmax(0,1fr);gap:0 24px;align-items:start}
+[data-layout=desktop] #app:has(>#odside)>.hero{grid-column:1/-1}
+[data-layout=desktop] #app>#board{grid-template-columns:1fr;margin-top:0}
+.terms h2{font-size:1.05em;margin:0 0 6px}.terms p{margin:0;line-height:1.55}
+</style>
+<style>
+/* Malé animované prvky; vypnou se při volbě Bez animací i podle systému */
+@media (prefers-reduced-motion:no-preference){
+ html:not(.still):not(.calm) body:not(.still){
+  & #app>.box,& #app>.item,& #app>#odside>*,& #app .via li{animation:rise .4s ease-out both}
+  & #app>:nth-child(3){animation-delay:.05s}
+  & #app>:nth-child(4){animation-delay:.1s}
+  & #app>:nth-child(n+5){animation-delay:.15s}
+  & button:active,& a.sb:active{transform:scale(.96)}
+  & button,& a.sb,& .item{transition:transform .18s,border-color .18s}
+  & nav button.on .ms{animation:pop .35s ease-out}
+  & #app .cd::before{content:"";display:inline-block;width:8px;height:8px;margin-right:8px;border-radius:50%;background:var(--acc);animation:beat 1.6s ease-in-out infinite}
+  & #swap:active .ms{transform:rotate(180deg)}
+  & #swap .ms{display:inline-block;transition:transform .25s}
+  & .item:hover .ms:first-child{animation:wig .5s ease-in-out}
+  & .cred i{animation:float 4s ease-in-out infinite}
+ }
+ @media (hover:hover){html:not(.still):not(.calm) body:not(.still) #app>.item:hover{transform:translateY(-2px);border-color:var(--acc)}}
+}
+@keyframes rise{from{opacity:0;translate:0 10px}}
+@keyframes pop{50%{scale:1.25}}
+@keyframes beat{50%{opacity:.35;scale:.7}}
+@keyframes wig{30%{rotate:-10deg}65%{rotate:8deg}}
+@keyframes float{50%{translate:0 -4px}}
+</style>
 </head>
 <body>
 <div id="splash">
@@ -428,7 +463,17 @@ const logo=t=>`<span class="logo" style="--c:${LOGO[t][1]}">${I(LOGO[t][0])}</sp
 const SIZE=new Map();PL.o.forEach(([n],i)=>{if(!SIZE.has(n))SIZE.set(n,i<27?'big':i<610?'town':'village')});
 const INDEX=[...PL.s.map(n=>({n,d:LOGO.station[2],i:'station',k:norm(n)})),...PL.o.map(([n,o],x)=>{const t=x<27?'big':x<610?'town':'village';return {n,d:LOGO[t][2]+', '+(o.startsWith('Hlavní')?o:'okres '+o),i:t,k:norm(n)}})];
 const PLACES=new Map(),STOPS=new Map();let wait;
-const label=m=>m.area&&!m.area.startsWith(m.name)?m.name+', '+m.area:m.name;
+const label=m=>m.area&&!m.name.includes(',')&&!m.area.startsWith(m.name)?tidy(m.name+', '+m.area):tidy(m.name);
+/* Jednotný zápis: "Litoměřice, aut.nádr." bez opakované obce */
+function tidy(n){const p=String(n).split(',').map(x=>x.trim()).filter(Boolean);const r=p.filter((x,i)=>!i||(norm(x)!==norm(p[0])&&norm(x)!==norm(p[i-1])));return r.join(', ')||String(n)}
+function cleanData(d){
+ if(Array.isArray(d)){d.forEach(cleanData);return d}
+ if(d&&typeof d==='object'){
+  for(const k in d){if((k==='name'||k==='to')&&typeof d[k]==='string')d[k]=tidy(d[k]);else cleanData(d[k])}
+  if(Array.isArray(d.stops))d.stops=d.stops.filter((x,i,a)=>!i||i===a.length-1||!x?.name||(x.name!==a[i-1].name&&x.name!==a.at(-1).name));
+ }
+ return d;
+}
 const typeOf=m=>m.type==='STOP'?'stop':m.type==='ADDRESS'?'street':SIZE.get(m.name)||'place';
 const button=(n,d,i,id)=>`<button data-pick="${esc(n)}" data-for="${id}">${logo(i)}<span>${esc(n)}<br><small class="mut">${esc(d)}</small></span></button>`;
 async function geocode(text){
@@ -439,22 +484,28 @@ function online(el,box){
  clearTimeout(wait);const v=el.value.trim();if(v.length<2)return;
  wait=setTimeout(async()=>{try{
   let list=await geocode(v);if(el.id==='stop'||el.dataset.kind==='stop')list=list.filter(m=>m.type==='STOP');if(!box.isConnected||el.value.trim()!==v)return;
-  if(list.length){box.querySelector('p')?.remove();box.insertAdjacentHTML('afterbegin',list.map(m=>button(label(m),LOGO[typeOf(m)][2],typeOf(m),el.id)).join(''));icons()}
- }catch(e){}},400);
+  const have=new Set([...box.querySelectorAll('[data-pick]')].map(x=>words(x.dataset.pick)));
+  list=list.filter(m=>{const k=words(label(m));if(have.has(k))return false;have.add(k);return true}).sort((x,y)=>(y.type==='STOP')-(x.type==='STOP')).slice(0,8);
+  if(list.length){box.querySelector('p')?.remove();box.insertAdjacentHTML('afterbegin',list.map(m=>button(label(m),m.area||LOGO[typeOf(m)][2],typeOf(m),el.id)).join(''));icons()}
+ }catch(e){if(box.isConnected&&!box.querySelector('.offl'))box.insertAdjacentHTML('afterbegin','<p class="mut offl" role="status" style="padding:10px">Zastávky autobusů se nepodařilo načíst ze serveru. Níže jsou jen obce a nádraží uložené v aplikaci.</p>')}},250);
 }
+const words=x=>norm(x).replace(/[.,\-]+/g,' ').replace(/\s+/g,' ').trim();
 function suggest(el){
  document.querySelector('.ac')?.remove();
- const q=norm(el.value.trim());if(q.length<2)return;
- const a=[],b=[];for(const p of INDEX){if(p.k.startsWith(q))a.push(p);else if(b.length<8&&p.k.includes(q))b.push(p)}
- a.sort((x,y)=>x.k.length-y.k.length);const r=[...a,...b].slice(0,8);
+ const q=words(el.value);if(q.length<2)return;
+ const t=q.split(' '),hit=k=>t.every(w=>k.includes(w));
+ const seen=new Set(),r=[],add=p=>{const k=words(p.n);if(r.length<8&&!seen.has(k)){seen.add(k);r.push(p)}};
+ [S.home,S.work,...(S.stops||[]),...(S.hist||[]).flat()].filter(n=>n&&n!=='Moje poloha'&&hit(words(n))).slice(0,3).forEach(n=>add({n:tidy(n),d:'nedávné',i:'stop'}));
+ const rank=k=>k.startsWith(q)?0:(' '+k).includes(' '+t[0])?1:2;
+ INDEX.map(p=>[p,words(p.n)]).filter(x=>hit(x[1])).sort((x,y)=>rank(x[1])-rank(y[1])||x[1].length-y[1].length).forEach(x=>add(x[0]));
  const box=document.createElement('div');box.className='ac';
- box.innerHTML=r.map(p=>`<button data-pick="${esc(p.n)}" data-for="${el.id}">${logo(p.i)}<span>${esc(p.n)}<br><small class="mut">${esc(p.d)}</small></span></button>`).join('')||'<p class="mut" style="padding:10px">Nic nenalezeno. Zkus jiný název.</p>';
+ box.innerHTML=r.map(p=>button(p.n,p.d,p.i,el.id)).join('')||'<p class="mut" style="padding:10px">Nic nenalezeno. Zkus jiný název.</p>';
  el.closest('.row').after(box);icons();online(el,box);
 }
 document.addEventListener('input',e=>{if(['from','to','via','stop'].includes(e.target.id)||['home','work'].includes(e.target.dataset.k))suggest(e.target)});
 document.addEventListener('keydown',e=>{
  const box=document.querySelector('.ac');
- if(!box||!['ArrowDown','ArrowUp','Enter'].includes(e.key)||!['from','to','via','stop'].includes(e.target.id))return;
+ if(!box||!['ArrowDown','ArrowUp','Enter'].includes(e.key)||!['from','to','via','stop','q'].includes(e.target.id))return;
  const b=[...box.querySelectorAll('[data-pick]')];let i=b.findIndex(x=>x.classList.contains('sel'));
  if(e.key==='Enter'){if(i>=0){e.preventDefault();e.stopImmediatePropagation();b[i].click()}return}
  if(!b.length)return;
@@ -501,7 +552,7 @@ const kind=d=>KIND[d.type]||KIND[3];
 const color=d=>TYPES[kind(d)[2]]||'#1d8fa8';
 const clock=t=>new Date(t).toLocaleTimeString('cs-CZ',{hour:'2-digit',minute:'2-digit'});
 const TRIPS=new Map();
-async function getJSON(path){let r;try{r=await fetch(API+path,{signal:AbortSignal.timeout?.(20000)})}catch(e){throw new Error(navigator.onLine?'Server neodpovídá. Zkus to znovu.':'Jsi offline. Zkontroluj připojení k internetu.')}const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error((j.error||'Server vrátil chybu '+r.status+'.').replace(/Golemio|Transitous/g,'Server'));return j}
+async function getJSON(path){let r;try{r=await fetch(API+path,{signal:AbortSignal.timeout?.(20000)})}catch(e){throw new Error(navigator.onLine?'Server neodpovídá. Zkus to znovu.':'Jsi offline. Zkontroluj připojení k internetu.')}const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error((j.error||'Server vrátil chybu '+r.status+'.').replace(/Golemio|Transitous/g,'Server'));return cleanData(j)}
 function trip(id){
  if(!TRIPS.has(id))TRIPS.set(id,getJSON('/api/spoj?id='+encodeURIComponent(id)).catch(e=>{TRIPS.delete(id);throw e}));
  return TRIPS.get(id);
@@ -571,7 +622,7 @@ async function pidBoard(n){
  const el=$('#board');delete el.dataset.fail;
  if(!el.querySelector('.dep'))el.innerHTML=SKEL;
  try{
-  const r=await fetch(API+'/api/odjezdy?zastavka='+encodeURIComponent(n)),list=await r.json();
+  const r=await fetch(API+'/api/odjezdy?zastavka='+encodeURIComponent(n)),list=cleanData(await r.json());
   const cur=$('#stop')?.value.trim();if(!el.isConnected||(cur!==n&&STOPS.get(cur)?.name!==n))return;
   if(!r.ok)throw new Error(String(list.error).replace(/Golemio/g,'Server'));
   const open=new Set([...el.querySelectorAll('details[open]')].map(x=>x.dataset.id));
@@ -960,7 +1011,7 @@ async function favBoard(){
  for(const n of S.stops.slice(0,3)){
   try{
    const r=await fetch(API+'/api/odjezdy?zastavka='+encodeURIComponent(n));if(!r.ok)continue;
-   const rows=(await r.json()).slice(0,3).map(d=>`<div class="head"><span><span class="badge" style="--c:${color(d)}">${esc(d.line)}</span>${esc(d.to)}</span><span>${d.canceled?'Zrušeno':clock(d.time)+' '+zp(d.delay)}</span></div>`).join('');
+   const rows=(cleanData(await r.json())).slice(0,3).map(d=>`<div class="head"><span><span class="badge" style="--c:${color(d)}">${esc(d.line)}</span>${esc(d.to)}</span><span>${d.canceled?'Zrušeno':clock(d.time)+' '+zp(d.delay)}</span></div>`).join('');
    if(rows&&box.isConnected)box.insertAdjacentHTML('beforeend',`<div class="box"><b>${I('star')} ${esc(n)}</b>${rows}</div>`),icons();
   }catch(e){}
  }
@@ -1268,7 +1319,7 @@ const HELP=[
 <ul><li><b>Spojení</b> hledá cestu z místa na místo.</li><li><b>Odjezdy</b> ukazují, co jede ze zastávky.</li><li><b>Jízdenky</b> zatím prodej neumí.</li><li><b>Více</b> obsahuje účet, cestujícího, nastavení, tuto nápovědu a informace o aplikaci.</li></ul>Aplikace se ovládá klepnutím. Z podstránek se vracíš šipkou vlevo nahoře.
 <h3>Co TadxMHD není</h3>TadxMHD není dispečerský systém. Zpoždění platí pro chvíli načtení a může se zvětšit i zmenšit. Na zastávku přijď podle jízdního řádu, ne podle zpoždění. Poloha a doba cesty jsou jen orientační.
 <h3>Souhlas s měřením</h3>Aplikace se může zeptat, jestli smí měřit návštěvnost. Volba je na tobě.`],
-['Co je nového',`<h3>Aktualizace Knedlík (verze 3.1)</h3><ul><li>Mezizastávky se zobrazují přímo ve výsledcích vyhledávání.</li><li>Na počítači se už neukazuje úvodní obrazovka, na mobilu zůstává.</li></ul><h3>Aktualizace Svíčková (verze 3.0)</h3><ul><li>Upravené rozložení pro počítač.</li><li>Vyhledávání dočítá další odjezdy, když server vrátí jen málo spojů.</li><li>Našeptávač zastávek jde ovládat šipkami a klávesou Enter.</li></ul><h3>Aktualizace Palačinka (verze 2.9)</h3><ul><li>Odstraněný duplicitní blok O aplikaci, licence jsou na stránce O aplikaci.</li></ul><h3>Velká aktualizace Guláš (verze 2.8)</h3><ul><li>Nový vzhled Nápovědy: karty s ikonami a zvýraznění otevřeného tématu.</li><li>Sjednocený styl sekce Více: ikony v barevných polích a šipky u položek.</li><li>Nové karty v SMS jízdence, Cestujících a O aplikaci.</li></ul><h3>Aktualizace Koláč (verze 2.7)</h3><ul><li>Plynulejší načítací kruh na úvodní obrazovce.</li></ul><h3>Aktualizace Trdelník (verze 2.6)</h3><ul><li>Nová stránka Podpora a kontakty s dopravci, hledáním, voláním a kopírováním e-mailu.</li><li>Autoři a loga v části O aplikaci.</li><li>Srozumitelná hláška, když jsi offline nebo server neodpovídá.</li><li>Opravený zastaralý text o kontaktu na autora.</li><li>Opravená struktura stránky O aplikaci.</li></ul><h3>Aktualizace Bramborák (verze 2.5)</h3><ul><li>Nové okno s novinkami, které se dá posouvat.</li><li>Novinky si znovu otevřeš v části O aplikaci.</li><li>Zavírání s plynulým prolnutím do ztracena.</li><li>Opravené blikání a překrývání spodní lišty při zavírání.</li><li>Hlídač SMS jízdenky s odpočtem platnosti.</li><li>Hledání v Nápovědě.</li><li>Tlačítko pro rychlý návrat nahoru.</li><li>Nové kruhy načítání i na úvodní obrazovce.</li><li>Tekuté barevné vlny na úvodní obrazovce.</li></ul><h3>Aktualizace Svíčková (verze 2.4)</h3><ul><li>SMS jízdenky pro Prahu a Ústí nad Labem s připravenou zprávou.</li><li>Nové načítání v barvách pražského metra.</li><li>Plynulé animace při zavírání oken a přechodu mezi stránkami.</li><li>Možnost nechat displej zapnutý a důležité kontakty v Nastavení.</li></ul><h3>Dřívější novinky</h3><ul><li>Nové rozložení obrazovek a spodní lišta.</li><li>Výběr data a času v systémovém okně.</li><li>Barevné rozlišení zpoždění.</li><li>Sekce Více a výběr cestujícího.</li></ul>`],
+['Co je nového',`<h3>Aktualizace Bábovka (verze 3.6)</h3><ul><li>Upozornění, když jsi offline.</li><li>Tlačítko Zpět nahoru u dlouhých stránek.</li></ul><h3>Aktualizace Žemlovka (verze 3.5)</h3><ul><li>Drobné animace karet, tlačítek, ikon v menu a odpočtu.</li></ul><h3>Aktualizace Segedín (verze 3.4)</h3><ul><li>Nové rozložení Odjezdů a upravené pole Zastávka.</li><li>Nová sekce Smluvní podmínky v nabídce Více.</li></ul><h3>Aktualizace Rajská (verze 3.3)</h3><ul><li>Zastávky ze serveru jsou v našeptávači nahoře.</li><li>Upozornění, když se zastávky autobusů nepodaří načíst.</li></ul><h3>Aktualizace Koprovka (verze 3.2)</h3><ul><li>Jednotný zápis zastávek, například Litoměřice, aut.nádr.</li><li>Odstraněné duplicitní zastávky.</li><li>Lepší našeptávač: hledá po částech názvu a nabízí nedávná místa.</li></ul><h3>Aktualizace Knedlík (verze 3.1)</h3><ul><li>Mezizastávky se zobrazují přímo ve výsledcích vyhledávání.</li><li>Na počítači se už neukazuje úvodní obrazovka, na mobilu zůstává.</li></ul><h3>Aktualizace Svíčková (verze 3.0)</h3><ul><li>Upravené rozložení pro počítač.</li><li>Vyhledávání dočítá další odjezdy, když server vrátí jen málo spojů.</li><li>Našeptávač zastávek jde ovládat šipkami a klávesou Enter.</li></ul><h3>Aktualizace Palačinka (verze 2.9)</h3><ul><li>Odstraněný duplicitní blok O aplikaci, licence jsou na stránce O aplikaci.</li></ul><h3>Velká aktualizace Guláš (verze 2.8)</h3><ul><li>Nový vzhled Nápovědy: karty s ikonami a zvýraznění otevřeného tématu.</li><li>Sjednocený styl sekce Více: ikony v barevných polích a šipky u položek.</li><li>Nové karty v SMS jízdence, Cestujících a O aplikaci.</li></ul><h3>Aktualizace Koláč (verze 2.7)</h3><ul><li>Plynulejší načítací kruh na úvodní obrazovce.</li></ul><h3>Aktualizace Trdelník (verze 2.6)</h3><ul><li>Nová stránka Podpora a kontakty s dopravci, hledáním, voláním a kopírováním e-mailu.</li><li>Autoři a loga v části O aplikaci.</li><li>Srozumitelná hláška, když jsi offline nebo server neodpovídá.</li><li>Opravený zastaralý text o kontaktu na autora.</li><li>Opravená struktura stránky O aplikaci.</li></ul><h3>Aktualizace Bramborák (verze 2.5)</h3><ul><li>Nové okno s novinkami, které se dá posouvat.</li><li>Novinky si znovu otevřeš v části O aplikaci.</li><li>Zavírání s plynulým prolnutím do ztracena.</li><li>Opravené blikání a překrývání spodní lišty při zavírání.</li><li>Hlídač SMS jízdenky s odpočtem platnosti.</li><li>Hledání v Nápovědě.</li><li>Tlačítko pro rychlý návrat nahoru.</li><li>Nové kruhy načítání i na úvodní obrazovce.</li><li>Tekuté barevné vlny na úvodní obrazovce.</li></ul><h3>Aktualizace Svíčková (verze 2.4)</h3><ul><li>SMS jízdenky pro Prahu a Ústí nad Labem s připravenou zprávou.</li><li>Nové načítání v barvách pražského metra.</li><li>Plynulé animace při zavírání oken a přechodu mezi stránkami.</li><li>Možnost nechat displej zapnutý a důležité kontakty v Nastavení.</li></ul><h3>Dřívější novinky</h3><ul><li>Nové rozložení obrazovek a spodní lišta.</li><li>Výběr data a času v systémovém okně.</li><li>Barevné rozlišení zpoždění.</li><li>Sekce Více a výběr cestujícího.</li></ul>`],
 ['Spojení',`<h3>Zadání trasy</h3>Do polí <b>Odkud</b> a <b>Kam</b> začni psát a vyber položku z nabídky. Šipkami vlevo směr otočíš. <b>Moje poloha</b> nabídne zastávky v okolí; telefon se může zeptat na přístup k poloze.
 <h3>Datum a čas</h3>Výchozí je <b>Odjezd nyní</b>. Klepnutím vybereš jiné datum a čas. Vedle přepneš Odjezd na Příjezd. V Rozšířeném zadání zvolíš Teď, Za 15 min či Za hodinu.
 <h3>Rozšířené zadání</h3><ul><li>Přes: ukáže jen spojení, která touto zastávkou projíždějí,</li><li>dopravní prostředky,</li><li>jen přímá spojení,</li><li>pěší přesun na začátku nebo konci cesty,</li><li>minimální čas na přestup,</li><li>řazení. Nízkopodlažní spoje zatím filtrovat nejde.</li></ul>
@@ -1284,7 +1335,6 @@ const HELP=[
 <h3>Cestující</h3>Vyber svou věkovou skupinu. Na vyhledávání zatím nemá vliv.
 <h3>Nastavení</h3><ul><li>tmavý či světlý režim, barva a velikost písma,</li><li>zobrazení pro seniory a dyslektiky, vysoký kontrast, bez animací,</li><li>výchozí přestupy a řazení, mezilehlé zastávky,</li><li>úvodní obrazovka, obnova odjezdů a připomínka v kalendáři.</li></ul>Vše vrátíš tlačítkem Obnovit výchozí nastavení.`],
 ['Tipy a triky',`<ul><li>Často používanou trasu si ulož, příště stačí jedno klepnutí.</li><li>Po vyplnění polí můžeš hledat klávesou Enter.</li><li>Před cestou zkontroluj spojení znovu, zpoždění se mění.</li><li>U přestupů sleduj upozornění na malou rezervu.</li></ul>`],
-['Smluvní podmínky',`Podmínky používání zatím nejsou doplněné.`],
 ['Zpětná vazba',`Autorovi napíšeš na tad.studio.cz@gmail.com nebo v části Podpora a kontakty. Při hlášení chyby se hodí trasa, datum, čas a snímek obrazovky.`]];
 function supportHTML(){
   const me='tad.studio.cz@gmail.com';
@@ -1317,7 +1367,7 @@ Object.assign(views,{
  cestujici:()=>barHero('Cestující','vice')+`<div class="box"><b>${I('circle-user-round')} Vybraný cestující</b><p>${esc(S.age||'Dospělý (26–59 let)')}</p></div><button class="main fab" id="addp" aria-label="Vybrat cestujícího">+</button><dialog id="ages"><h2>Vyberte cestujícího</h2><form method="dialog">${AGES.map(a=>`<label class="item"><input type="radio" name="age" value="${a}" ${a===(S.age||'Dospělý (26–59 let)')?'checked':''}>${a}</label>`).join('')}<div class="row"><button type="button" data-a="">Zrušit</button><button type="button" class="main" data-a="ok">OK</button></div></form></dialog>`,
  napoveda:()=>barHero('Nápověda','vice')+HELP.map(([t,x])=>`<details class="item box help"><summary>${I({'Začínáme':'info','Co je nového':'bell','Spojení':'route','Odjezdy':'bus-front','Jízdenky':'ticket','SMS jízdenka':'message-square','Další funkce':'sliders-horizontal','Tipy a triky':'circle-help','Smluvní podmínky':'shield','Zpětná vazba':'mail'}[t]||'circle-help')}<span>${t}</span>${I('chevron-down')}</summary><div>${x}</div></details>`).join(''),
  podpora:()=>barHero('Podpora a kontakty','vice')+supportHTML(),
- oapp:()=>barHero('O aplikaci','vice')+`<div class="box"><b>${I('info')} TadxMHD</b><p>Jízdní řády a odjezdy</p></div><div class="box"><b>${I('bell')} Aktualizace Knedlík</b><p>Verze 3.1</p></div><div class="box">`+'<div class="cred"><p>Vyrobilo Tadeax Studio společně s CosmicLine</p><i class="tx" role="img" aria-label="Tadeax Studio"></i><i class="cl" role="img" aria-label="CosmicLine"></i></div>'+'</div>'+`<div class="box"><details><summary>Licence</summary><p class="mut"><a href="https://transitous.org/sources/" target="_blank" rel="noopener" style="color:inherit">Transitous</a>, © přispěvatelé OpenStreetMap, PID</p></details></div>`
+ oapp:()=>barHero('O aplikaci','vice')+`<div class="box"><b>${I('info')} TadxMHD</b><p>Jízdní řády a odjezdy</p></div><div class="box"><b>${I('bell')} Aktualizace Bábovka</b><p>Verze 3.6</p></div><div class="box">`+'<div class="cred"><p>Vyrobilo Tadeax Studio společně s CosmicLine</p><i class="tx" role="img" aria-label="Tadeax Studio"></i><i class="cl" role="img" aria-label="CosmicLine"></i></div>'+'</div>'+`<div class="box"><details><summary>Licence</summary><p class="mut"><a href="https://transitous.org/sources/" target="_blank" rel="noopener" style="color:inherit">Transitous</a>, © přispěvatelé OpenStreetMap, PID</p></details></div>`
 });
 const TAB={jizdenky:'jizdenky',regio:'jizdenky',hledat:'hledat',odjezdy:'odjezdy'};
 function idosPages(v){
@@ -1737,7 +1787,7 @@ go=v=>{
 </style>
 <script>
 /* Okno s novinkami: text bere z nápovědy, takže se changelog píše jen na jednom místě */
-const VERSION='3.1';
+const VERSION='3.6';
 function showChangelog(){
   if(document.querySelector('#changelog'))return;
   const log=HELP.find(x=>x[0]==='Co je nového')[1];
@@ -14242,6 +14292,53 @@ card=(c,n,fast)=>{
   }).join('');
   return cardVia(c,n,fast).replace('</summary>',()=>(rows?`<ul class="via" aria-label="Mezizastávky">${rows}</ul>`:'')+'</summary>');
 };
+</script>
+<script>
+S.home&&=tidy(S.home);S.work&&=tidy(S.work);
+S.stops=[...new Set((S.stops||[]).map(tidy))];
+S.hist=[...new Map((S.hist||[]).map(r=>{const p=r.map(tidy);return [p.join('|'),p]})).values()];
+save();
+</script>
+<script>
+/* Odjezdy: ovládání vlevo, tabule vpravo */
+const goDepLayout=go;
+go=v=>{
+  const r=goDepLayout(v),b=$('#app>#board');
+  if(v==='odjezdy'&&b&&!$('#odside')){
+    const side=document.createElement('div');side.id='odside';
+    side.append(...[...$('#app').children].filter(e=>e!==b&&!e.matches('.hero')));
+    b.before(side);
+  }
+  return r;
+};
+/* Smluvní podmínky */
+const TERMS=[
+ ['Provozovatel','Aplikaci TadxMHD provozuje a vytvořilo Tadeax Studio, majitel aplikace, ve spolupráci s CosmicLine. Kontakt: tad.studio.cz@gmail.com.'],
+ ['Co aplikace dělá','Vyhledává spojení a odjezdy veřejné dopravy. Není dopravcem a neprodává jízdní doklady. SMS jízdenku objednáváš ze svého telefonu a platí pro ni podmínky dopravce a operátora.'],
+ ['Přesnost údajů','Jízdní řády, zpoždění a další údaje mají informativní charakter a mohou být neúplné nebo zastaralé. Důležité spojení si ověř u dopravce.'],
+ ['Odpovědnost','Tadeax Studio a CosmicLine se snaží o správný a dostupný provoz, ale nezaručují ho. Tím nejsou omezena práva, která ti dává zákon.'],
+ ['Soukromí a údaje','Některá nastavení a historie se ukládají v tvém prohlížeči. Hledaný text a trasy se posílají na server aplikace. Polohu aplikace použije jen s tvým povolením. Měření návštěvnosti přes Google Analytics se řídí tvým souhlasem.'],
+ ['Správné používání','Aplikaci nepřetěžuj automatickými požadavky a nezneužívej ji. Název a loga Tadeax Studio a CosmicLine nepoužívej bez souhlasu.'],
+ ['Změny','Podmínky se mohou s novou verzí aplikace změnit. Toto znění platí od 1. 1. 2027.']
+];
+views.podminky=()=>barHero('Smluvní podmínky','vice')+TERMS.map(([t,x],i)=>`<div class="box terms"><b>${i+1}. ${t}</b><p>${x}</p></div>`).join('');
+const viceTerms=views.vice;
+views.vice=()=>viceTerms()+`<button class="item" data-go="podminky">${I('shield')}<b>Smluvní podmínky</b></button>`;
+</script>
+<div id="offbar" role="status" hidden>Jsi offline. Vyhledávání a odjezdy teď nemusí fungovat.</div>
+<button type="button" id="totop" aria-label="Zpět nahoru" hidden>&#8593;</button>
+<style>
+#offbar{position:fixed;left:50%;transform:translateX(-50%);top:calc(10px + env(safe-area-inset-top,0px));z-index:60;width:max-content;max-width:90%;padding:10px 16px;border-radius:14px;background:#c8102e;color:#fff;font-weight:700}
+#totop{position:fixed;right:16px;bottom:calc(96px + env(safe-area-inset-bottom,0px));z-index:40;width:48px;height:48px;padding:0;border:0;border-radius:50%;background:var(--acc);color:#14182a;font-size:22px;font-weight:800}
+[data-layout=desktop] #totop{bottom:24px}
+#offbar[hidden],#totop[hidden]{display:none}
+</style>
+<script>
+/* Upozornění na offline a tlačítko Zpět nahoru */
+const netState=()=>{$('#offbar').hidden=navigator.onLine};
+addEventListener('online',netState);addEventListener('offline',netState);netState();
+addEventListener('scroll',()=>{$('#totop').hidden=scrollY<600||!!$('#app>.fab')},{passive:true});
+$('#totop').addEventListener('click',()=>scrollTo({top:0,behavior:document.documentElement.classList.contains('still')?'auto':'smooth'}));
 </script>
 </body>
 </html>
